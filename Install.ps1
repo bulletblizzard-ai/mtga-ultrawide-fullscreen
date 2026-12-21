@@ -3,8 +3,8 @@
 # Run it once from the folder where you saved the files:
 #   powershell -ExecutionPolicy Bypass -File .\Install.ps1
 $here   = Split-Path -Parent $MyInvocation.MyCommand.Path
-$helper = Join-Path $here 'MTGA-Fullscreen.ps1'
-if (-not (Test-Path $helper)) { Write-Error "MTGA-Fullscreen.ps1 not found next to Install.ps1"; exit 1 }
+$helper = Join-Path $here 'MTGA-Fullscreen-Experimental.ps1'
+if (-not (Test-Path $helper)) { Write-Error "MTGA-Fullscreen-Experimental.ps1 not found next to Install.ps1"; exit 1 }
 Unblock-File $helper -ErrorAction SilentlyContinue
 
 $desktop = [Environment]::GetFolderPath('Desktop')
