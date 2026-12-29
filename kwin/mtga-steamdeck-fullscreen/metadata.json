@@ -1,0 +1,14 @@
+{
+  "KPackageStructure": "KWin/Script",
+  "KPlugin": {
+    "Id": "mtga-steamdeck-fullscreen",
+    "Name": "MTG Arena Fullscreen",
+    "Description": "Keep MTG Arena fullscreen in Steam Deck Desktop Mode",
+    "Version": "1.0",
+    "License": "MIT",
+    "Category": "Window Management",
+    "EnabledByDefault": false
+  },
+  "X-Plasma-API": "javascript",
+  "X-Plasma-MainScript": "code/main.js"
+}
