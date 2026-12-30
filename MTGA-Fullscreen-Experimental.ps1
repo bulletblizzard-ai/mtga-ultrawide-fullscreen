@@ -53,6 +53,10 @@ public static class MtgaExperimental {
   static bool correcting;
   static bool pending;
   static int burst;
+  static IntPtr[] hooks;
+  static UIntPtr timer;
+  static WinEventProc callback; // keeps the delegate alive while the hooks use it
+  static long lastFallback;
 
   static Exception Win32Error(string operation) {
     return new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), operation);
@@ -108,7 +112,8 @@ public static class MtgaExperimental {
     try { CorrectWindow(); }
     catch (Exception ex) { fatalError = ex.ToString(); PostQuitMessage(1); }
   }
-  public static void Watch(int processId, string path) {
+  // Start, Pump and Stop must run on the same thread, which owns the hooks and timer.
+  public static void Start(int processId, string path) {
     process = Process.GetProcessById(processId);
     logPath = path;
     window = IntPtr.Zero;
@@ -116,48 +121,56 @@ public static class MtgaExperimental {
     lastAttempt = 0;
     burst = 0;
     pending = false;
-    IntPtr[] hooks = new IntPtr[Events.Length];
-    UIntPtr timer = UIntPtr.Zero;
-    WinEventProc callback = OnEvent;
-    try {
-      for (int i = 0; i < Events.Length; i++) {
-        hooks[i] = SetWinEventHook(Events[i], Events[i], IntPtr.Zero, callback, (uint)processId, 0, 0);
-        if (hooks[i] == IntPtr.Zero) throw Win32Error("SetWinEventHook");
-      }
-      timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 15, IntPtr.Zero);
-      if (timer == UIntPtr.Zero) throw Win32Error("SetTimer");
-      Log("Watching Arena process " + processId + " with window events and a 1-second fallback");
-      process.Refresh();
-      window = process.MainWindowHandle;
-      CorrectWindow();
-      long lastFallback = Stopwatch.GetTimestamp();
-      MSG msg;
-      int result;
-      while ((result = GetMessage(out msg, IntPtr.Zero, 0, 0)) > 0) {
-        if (msg.message == WM_TIMER && msg.wParam == timer) {
-          long now = Stopwatch.GetTimestamp();
-          if ((now - lastFallback) * 1000.0 / Stopwatch.Frequency >= 1000) {
-            lastFallback = now;
-            process.Refresh();
-            if (process.HasExited) { Log("Arena closed - helper stops"); break; }
-            window = process.MainWindowHandle;
-            CorrectWindow();
-          } else if (pending) {
-            CorrectWindow();
-          }
-        } else {
-          TranslateMessage(ref msg);
-          DispatchMessage(ref msg);
-        }
-      }
-      if (result == -1) throw Win32Error("GetMessage");
-      if (fatalError != null) throw new InvalidOperationException(fatalError);
-    } finally {
-      if (timer != UIntPtr.Zero) KillTimer(IntPtr.Zero, timer);
-      foreach (IntPtr hook in hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook);
-      process.Dispose();
-      GC.KeepAlive(callback);
+    hooks = new IntPtr[Events.Length];
+    timer = UIntPtr.Zero;
+    callback = OnEvent;
+    for (int i = 0; i < Events.Length; i++) {
+      hooks[i] = SetWinEventHook(Events[i], Events[i], IntPtr.Zero, callback, (uint)processId, 0, 0);
+      if (hooks[i] == IntPtr.Zero) throw Win32Error("SetWinEventHook");
     }
+    timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 15, IntPtr.Zero);
+    if (timer == UIntPtr.Zero) throw Win32Error("SetTimer");
+    Log("Watching Arena process " + processId + " with window events and a 1-second fallback");
+    process.Refresh();
+    window = process.MainWindowHandle;
+    CorrectWindow();
+    lastFallback = Stopwatch.GetTimestamp();
+  }
+  // Handles messages for about the given time. Returns false when Arena has closed.
+  // The timer wakes GetMessage, so this always returns to PowerShell, which can then act on Ctrl+C.
+  public static bool Pump(int milliseconds) {
+    long started = Stopwatch.GetTimestamp();
+    MSG msg;
+    int result;
+    while ((result = GetMessage(out msg, IntPtr.Zero, 0, 0)) > 0) {
+      long now = Stopwatch.GetTimestamp();
+      if (msg.message == WM_TIMER && msg.wParam == timer) {
+        if ((now - lastFallback) * 1000.0 / Stopwatch.Frequency >= 1000) {
+          lastFallback = now;
+          process.Refresh();
+          if (process.HasExited) { Log("Arena closed - helper stops"); return false; }
+          window = process.MainWindowHandle;
+          CorrectWindow();
+        } else if (pending) {
+          CorrectWindow();
+        }
+      } else {
+        TranslateMessage(ref msg);
+        DispatchMessage(ref msg);
+      }
+      if ((now - started) * 1000.0 / Stopwatch.Frequency >= milliseconds) return true;
+    }
+    if (result == -1) throw Win32Error("GetMessage");
+    throw new InvalidOperationException(fatalError ?? "The message loop ended unexpectedly.");
+  }
+  public static void Stop() {
+    if (timer != UIntPtr.Zero) { KillTimer(IntPtr.Zero, timer); timer = UIntPtr.Zero; }
+    if (hooks != null) {
+      foreach (IntPtr hook in hooks) if (hook != IntPtr.Zero) UnhookWinEvent(hook);
+      hooks = null;
+    }
+    callback = null;
+    if (process != null) { process.Dispose(); process = null; }
   }
 }
 '@
@@ -184,9 +197,15 @@ if (-not $arena) {
   throw 'Arena window not found in five minutes. Start Arena before running the helper.'
 }
 
+$arenaClosed = $false
 try {
-  [MtgaExperimental]::Watch($arena.Id, $log)
+  [MtgaExperimental]::Start($arena.Id, $log)
+  while ([MtgaExperimental]::Pump(100)) { }
+  $arenaClosed = $true
 } catch {
   Log "Experimental helper failed: $_"
   throw
+} finally {
+  [MtgaExperimental]::Stop()
+  if (-not $arenaClosed) { Log 'Helper stopped before Arena closed' }
 }
