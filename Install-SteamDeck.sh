@@ -21,7 +21,9 @@ install -m 644 "$script_dir/kwin/mtga-steamdeck-fullscreen/contents/code/main.js
 kwriteconfig6 --file kwinrc --group Plugins --key "${script_id}Enabled" true
 
 launcher_path="$script_dir/MTGA-SteamDeck-Fullscreen.sh"
-escaped_launcher="$(printf '%s' "$launcher_path" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+# Escape for the quoted Exec argument, then for the Desktop Entry string, then
+# double % so it is not read as a field code.
+escaped_launcher="$(printf '%s' "$launcher_path" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g' -e 's/%/%%/g')"
 shortcut="$desktop_dir/MTG Arena (fullscreen).desktop"
 cat > "$shortcut" <<EOF
 [Desktop Entry]
