@@ -52,6 +52,7 @@ public static class MtgaExperimental {
   static long lastAttempt;
   static bool correcting;
   static bool pending;
+  static int burst;
 
   static Exception Win32Error(string operation) {
     return new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), operation);
@@ -81,7 +82,11 @@ public static class MtgaExperimental {
     bool covers = rect.L <= bounds.L && rect.T <= bounds.T && rect.R >= bounds.R && rect.B >= bounds.B;
     if (!hasFrame && covers) { pending = false; return; }
     long now = Stopwatch.GetTimestamp();
-    if (lastAttempt != 0 && (now - lastAttempt) * 1000.0 / Stopwatch.Frequency < 200) { pending = true; return; }
+    // Allow five quick corrections, then slow down so the helper does not fight Arena.
+    double since = lastAttempt == 0 ? double.MaxValue : (now - lastAttempt) * 1000.0 / Stopwatch.Frequency;
+    if (since > 1000) burst = 0;
+    if (since < (burst < 5 ? 30 : 200)) { pending = true; return; }
+    burst++;
     pending = false;
     lastAttempt = now;
     correcting = true;
@@ -109,6 +114,7 @@ public static class MtgaExperimental {
     window = IntPtr.Zero;
     fatalError = null;
     lastAttempt = 0;
+    burst = 0;
     pending = false;
     IntPtr[] hooks = new IntPtr[Events.Length];
     UIntPtr timer = UIntPtr.Zero;
@@ -118,7 +124,7 @@ public static class MtgaExperimental {
         hooks[i] = SetWinEventHook(Events[i], Events[i], IntPtr.Zero, callback, (uint)processId, 0, 0);
         if (hooks[i] == IntPtr.Zero) throw Win32Error("SetWinEventHook");
       }
-      timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 100, IntPtr.Zero);
+      timer = SetTimer(IntPtr.Zero, UIntPtr.Zero, 15, IntPtr.Zero);
       if (timer == UIntPtr.Zero) throw Win32Error("SetTimer");
       Log("Watching Arena process " + processId + " with window events and a 1-second fallback");
       process.Refresh();
