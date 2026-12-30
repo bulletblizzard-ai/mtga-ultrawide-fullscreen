@@ -53,6 +53,9 @@ following Steam launch option runs Arena at 2560×1440 and stretches the image t
    ```
 3. Close Properties and start Arena. Steam saves the launch option automatically.
 
+Tested on a Steam Deck with a 3440×1440 display: Arena filled the screen without the flicker seen with
+the Windows helper.
+
 This stretches the image horizontally rather than adding native ultrawide support. Adjust the
 output dimensions (`-W` and `-H`) for your display. To undo the change, remove the launch option.
 If you already use launch options, combine them carefully rather than overwriting them.
